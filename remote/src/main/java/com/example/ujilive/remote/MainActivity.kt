@@ -13,6 +13,7 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
+import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -57,18 +58,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val kendali = LinearLayout(this).apply {
-            listOf("Ganti" to "ganti", "Matikan" to "mati", "Nyalakan" to "nyala").forEach { (label, perintah) ->
-                addView(
-                    Button(this@MainActivity).apply {
-                        text = label
-                        setOnClickListener { kirim(perintah) }
-                    },
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-                )
-            }
-        }
-
         val layar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
@@ -77,9 +66,22 @@ class MainActivity : ComponentActivity() {
             addView(tombol)
             addView(status)
             addView(video, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(kendali)
+            addView(barisTombol("Ganti" to "ganti", "Matikan" to "mati", "Nyalakan" to "nyala"))
+            addView(barisTombol("Senter" to "senter", "Mikrofon" to "mikrofon"))
         }
         setContentView(layar)
+    }
+
+    private fun barisTombol(vararg daftar: Pair<String, String>) = LinearLayout(this).apply {
+        daftar.forEach { (label, perintah) ->
+            addView(
+                Button(this@MainActivity).apply {
+                    text = label
+                    setOnClickListener { kirim(perintah) }
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+            )
+        }
     }
 
     private fun hubungkan(url: String, token: String) {
@@ -94,8 +96,12 @@ class MainActivity : ComponentActivity() {
                             lepas()
                             status.text = "Menunggu kamera..."
                         }
-                        is RoomEvent.TrackMuted -> status.text = "Kamera mati"
-                        is RoomEvent.TrackUnmuted -> status.text = "Menonton kamera"
+                        is RoomEvent.TrackMuted ->
+                            if (event.publication.source == Track.Source.CAMERA) status.text = "Kamera mati"
+                        is RoomEvent.TrackUnmuted ->
+                            if (event.publication.source == Track.Source.CAMERA) status.text = "Menonton kamera"
+                        is RoomEvent.DataReceived ->
+                            if (event.topic == "status") status.text = event.data.decodeToString()
                         is RoomEvent.Disconnected -> putus("Terputus")
                         else -> {}
                     }

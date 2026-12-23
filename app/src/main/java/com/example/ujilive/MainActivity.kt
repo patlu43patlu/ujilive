@@ -19,8 +19,11 @@ import io.livekit.android.room.Room
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.video.CameraCapturerUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import livekit.org.webrtc.CameraXHelper
+import livekit.org.webrtc.getCameraX
 
 class MainActivity : ComponentActivity() {
     private lateinit var room: Room
@@ -28,15 +31,21 @@ class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var tombol: Button
     private var sesi: Job? = null
+    private var senter = false
+    private var mikrofon = true
+    private var kamera = true
 
-    private val izinKamera =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { diizinkan ->
-            if (diizinkan) mulai() else status.text = "Izin kamera ditolak"
+    private val izin =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { hasil ->
+            if (hasil.values.all { it }) mulai() else status.text = "Izin kamera atau mikrofon ditolak"
         }
+
+    private val penyediaKamera by lazy { CameraXHelper.createCameraProvider(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        CameraCapturerUtils.registerCameraProvider(penyediaKamera)
         room = LiveKit.create(applicationContext)
 
         val prefs = getSharedPreferences("koneksi", MODE_PRIVATE)
@@ -64,10 +73,11 @@ class MainActivity : ComponentActivity() {
                 .putString("url", url.text.toString().trim())
                 .putString("token", token.text.toString().trim())
                 .apply()
-            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            val perlu = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+            if (perlu.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
                 mulai()
             } else {
-                izinKamera.launch(Manifest.permission.CAMERA)
+                izin.launch(perlu)
             }
         }
 
@@ -104,8 +114,12 @@ class MainActivity : ComponentActivity() {
             try {
                 room.connect(url, token)
                 room.localParticipant.setCameraEnabled(true)
+                room.localParticipant.setMicrophoneEnabled(true)
                 trackKamera()?.addRenderer(preview)
-                status.text = "SEDANG SIARAN"
+                senter = false
+                mikrofon = true
+                kamera = true
+                tampilkanStatus()
             } catch (e: Exception) {
                 berhenti("Gagal: ${e.message}")
             }
@@ -124,16 +138,48 @@ class MainActivity : ComponentActivity() {
                     CameraPosition.BACK
                 }
                 it.switchCamera(position = tujuan)
+                senter = false
             }
             "mati" -> {
                 room.localParticipant.setCameraEnabled(false)
-                status.text = "Kamera dimatikan dari remote (masih terhubung)"
+                kamera = false
+                senter = false
+                tampilkanStatus()
             }
             "nyala" -> {
                 room.localParticipant.setCameraEnabled(true)
-                status.text = "SEDANG SIARAN"
+                kamera = true
+                tampilkanStatus()
+            }
+            "senter" -> aturSenter()
+            "mikrofon" -> {
+                mikrofon = !mikrofon
+                room.localParticipant.setMicrophoneEnabled(mikrofon)
+                tampilkanStatus()
+                kabari(if (mikrofon) "Mikrofon menyala" else "Mikrofon mati")
             }
         }
+    }
+
+    private suspend fun aturSenter() {
+        val perangkat = trackKamera()?.capturer?.getCameraX()?.value
+        if (!kamera || perangkat == null || !perangkat.cameraInfo.hasFlashUnit()) {
+            kabari("Senter tidak tersedia (pakai kamera belakang)")
+            return
+        }
+        senter = !senter
+        perangkat.cameraControl.enableTorch(senter)
+        kabari(if (senter) "Senter menyala" else "Senter mati")
+    }
+
+    private suspend fun kabari(pesan: String) {
+        room.localParticipant.publishData(pesan.encodeToByteArray(), topic = "status")
+    }
+
+    private fun tampilkanStatus() {
+        val video = if (kamera) "video menyala" else "video mati"
+        val suara = if (mikrofon) "mikrofon menyala" else "mikrofon mati"
+        status.text = "SEDANG SIARAN: $video, $suara"
     }
 
     private fun berhenti(pesan: String) {
@@ -154,6 +200,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         preview.release()
         room.release()
+        CameraCapturerUtils.unregisterCameraProvider(penyediaKamera)
         super.onDestroy()
     }
 }
