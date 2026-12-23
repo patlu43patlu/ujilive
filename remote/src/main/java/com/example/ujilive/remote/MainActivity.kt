@@ -1,0 +1,153 @@
+package com.example.ujilive.remote
+
+import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import io.livekit.android.LiveKit
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
+import io.livekit.android.renderer.TextureViewRenderer
+import io.livekit.android.room.Room
+import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private lateinit var room: Room
+    private lateinit var video: TextureViewRenderer
+    private lateinit var status: TextView
+    private lateinit var tombol: Button
+    private var sesi: Job? = null
+    private var trackAktif: VideoTrack? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        room = LiveKit.create(applicationContext)
+
+        val prefs = getSharedPreferences("koneksi", MODE_PRIVATE)
+        val url = EditText(this).apply {
+            hint = "URL LiveKit (wss://...)"
+            setSingleLine()
+            setText(prefs.getString("url", ""))
+        }
+        val token = EditText(this).apply {
+            hint = "Token remote"
+            setSingleLine()
+            setText(prefs.getString("token", ""))
+        }
+        status = TextView(this).apply { text = "Belum terhubung" }
+        tombol = Button(this).apply { text = "Hubungkan" }
+        video = TextureViewRenderer(this)
+        room.initVideoRenderer(video)
+
+        tombol.setOnClickListener {
+            if (sesi != null) {
+                putus("Belum terhubung")
+            } else {
+                val alamat = url.text.toString().trim()
+                val kunci = token.text.toString().trim()
+                prefs.edit().putString("url", alamat).putString("token", kunci).apply()
+                hubungkan(alamat, kunci)
+            }
+        }
+
+        val kendali = LinearLayout(this).apply {
+            listOf("Ganti" to "ganti", "Matikan" to "mati", "Nyalakan" to "nyala").forEach { (label, perintah) ->
+                addView(
+                    Button(this@MainActivity).apply {
+                        text = label
+                        setOnClickListener { kirim(perintah) }
+                    },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                )
+            }
+        }
+
+        val layar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            addView(url)
+            addView(token)
+            addView(tombol)
+            addView(status)
+            addView(video, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(kendali)
+        }
+        setContentView(layar)
+    }
+
+    private fun hubungkan(url: String, token: String) {
+        tombol.text = "Putuskan"
+        status.text = "Menghubungkan..."
+        sesi = lifecycleScope.launch {
+            launch {
+                room.events.collect { event ->
+                    when (event) {
+                        is RoomEvent.TrackSubscribed -> (event.track as? VideoTrack)?.let { tampilkan(it) }
+                        is RoomEvent.TrackUnsubscribed -> if (event.track == trackAktif) {
+                            lepas()
+                            status.text = "Menunggu kamera..."
+                        }
+                        is RoomEvent.TrackMuted -> status.text = "Kamera mati"
+                        is RoomEvent.TrackUnmuted -> status.text = "Menonton kamera"
+                        is RoomEvent.Disconnected -> putus("Terputus")
+                        else -> {}
+                    }
+                }
+            }
+            try {
+                room.connect(url, token)
+                if (trackAktif == null) status.text = "Menunggu kamera..."
+            } catch (e: Exception) {
+                putus("Gagal: ${e.message}")
+            }
+        }
+    }
+
+    private fun tampilkan(track: VideoTrack) {
+        lepas()
+        track.addRenderer(video)
+        trackAktif = track
+        status.text = "Menonton kamera"
+    }
+
+    private fun lepas() {
+        trackAktif?.removeRenderer(video)
+        trackAktif = null
+    }
+
+    private fun kirim(perintah: String) {
+        if (sesi == null) return
+        lifecycleScope.launch {
+            val hasil = room.localParticipant.publishData(perintah.encodeToByteArray(), topic = "kendali")
+            if (hasil.isFailure) status.text = "Perintah gagal dikirim"
+        }
+    }
+
+    private fun putus(pesan: String) {
+        val aktif = sesi ?: return
+        sesi = null
+        aktif.cancel()
+        lepas()
+        room.disconnect()
+        tombol.text = "Hubungkan"
+        status.text = pesan
+    }
+
+    override fun onStop() {
+        putus("Belum terhubung")
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        video.release()
+        room.release()
+        super.onDestroy()
+    }
+}

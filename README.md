@@ -1,13 +1,19 @@
 # ujilive
 
-Proyek Android minimal (Kotlin) dengan LiveKit Android SDK 2.30.0.
+Dua aplikasi Android dengan LiveKit Android SDK 2.30.0:
+
+- `app` (Ujilive Kamera): menyiarkan video dari HP kamera. Siaran hanya berjalan selama aplikasi tampil di layar.
+- `remote` (Ujilive Remote): menonton, ganti kamera depan/belakang, matikan/nyalakan kamera.
+
+## Token
+
+Kedua aplikasi masuk ke room yang sama dengan identity berbeda:
+
+    lk token create --join --room rumah --identity kamera --valid-for 24h
+    lk token create --join --room rumah --identity remote --valid-for 24h
+
+Jangan commit token atau API secret.
 
 ## Build
 
-Butuh JDK 17, Android SDK 35, dan Gradle 8.9:
-
-    gradle :app:assembleDebug
-
-Gradle wrapper belum disertakan. GitHub Actions membangun APK debug pada setiap push.
-
-Isi `LIVEKIT_URL` dan `LIVEKIT_TOKEN` di `MainActivity.kt` untuk mencoba koneksi (jangan commit token asli).
+    gradle assembleDebug
