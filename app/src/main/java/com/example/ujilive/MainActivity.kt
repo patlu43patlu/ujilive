@@ -49,15 +49,15 @@ class MainActivity : ComponentActivity() {
         room = LiveKit.create(applicationContext)
 
         val prefs = getSharedPreferences("koneksi", MODE_PRIVATE)
-        val url = EditText(this).apply {
-            hint = "URL LiveKit (wss://...)"
+        val server = EditText(this).apply {
+            hint = "URL server token (https://...)"
             setSingleLine()
-            setText(prefs.getString("url", ""))
+            setText(prefs.getString("server", ""))
         }
-        val token = EditText(this).apply {
-            hint = "Token kamera"
+        val kode = EditText(this).apply {
+            hint = "Kode child"
             setSingleLine()
-            setText(prefs.getString("token", ""))
+            setText(prefs.getString("kode", ""))
         }
         status = TextView(this).apply { text = "Belum siaran" }
         tombol = Button(this).apply { text = "Mulai siaran" }
@@ -70,8 +70,8 @@ class MainActivity : ComponentActivity() {
                 return@setOnClickListener
             }
             prefs.edit()
-                .putString("url", url.text.toString().trim())
-                .putString("token", token.text.toString().trim())
+                .putString("server", server.text.toString().trim())
+                .putString("kode", kode.text.toString().trim())
                 .apply()
             val perlu = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
             if (perlu.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
@@ -84,8 +84,8 @@ class MainActivity : ComponentActivity() {
         val layar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            addView(url)
-            addView(token)
+            addView(server)
+            addView(kode)
             addView(tombol)
             addView(status)
             addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -95,8 +95,8 @@ class MainActivity : ComponentActivity() {
 
     private fun mulai() {
         val prefs = getSharedPreferences("koneksi", MODE_PRIVATE)
-        val url = prefs.getString("url", "").orEmpty()
-        val token = prefs.getString("token", "").orEmpty()
+        val server = prefs.getString("server", "").orEmpty()
+        val kode = prefs.getString("kode", "").orEmpty()
         tombol.text = "Berhenti"
         status.text = "Menghubungkan..."
 
@@ -112,7 +112,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             try {
-                room.connect(url, token)
+                val akses = ambilToken(server, kode)
+                room.connect(akses.url, akses.token)
                 room.localParticipant.setCameraEnabled(true)
                 room.localParticipant.setMicrophoneEnabled(true)
                 trackKamera()?.addRenderer(preview)

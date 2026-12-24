@@ -32,15 +32,15 @@ class MainActivity : ComponentActivity() {
         room = LiveKit.create(applicationContext)
 
         val prefs = getSharedPreferences("koneksi", MODE_PRIVATE)
-        val url = EditText(this).apply {
-            hint = "URL LiveKit (wss://...)"
+        val server = EditText(this).apply {
+            hint = "URL server token (https://...)"
             setSingleLine()
-            setText(prefs.getString("url", ""))
+            setText(prefs.getString("server", ""))
         }
-        val token = EditText(this).apply {
-            hint = "Token remote"
+        val kode = EditText(this).apply {
+            hint = "Kode parent"
             setSingleLine()
-            setText(prefs.getString("token", ""))
+            setText(prefs.getString("kode", ""))
         }
         status = TextView(this).apply { text = "Belum terhubung" }
         tombol = Button(this).apply { text = "Hubungkan" }
@@ -51,9 +51,9 @@ class MainActivity : ComponentActivity() {
             if (sesi != null) {
                 putus("Belum terhubung")
             } else {
-                val alamat = url.text.toString().trim()
-                val kunci = token.text.toString().trim()
-                prefs.edit().putString("url", alamat).putString("token", kunci).apply()
+                val alamat = server.text.toString().trim()
+                val kunci = kode.text.toString().trim()
+                prefs.edit().putString("server", alamat).putString("kode", kunci).apply()
                 hubungkan(alamat, kunci)
             }
         }
@@ -61,8 +61,8 @@ class MainActivity : ComponentActivity() {
         val layar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            addView(url)
-            addView(token)
+            addView(server)
+            addView(kode)
             addView(tombol)
             addView(status)
             addView(video, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hubungkan(url: String, token: String) {
+    private fun hubungkan(server: String, kode: String) {
         tombol.text = "Putuskan"
         status.text = "Menghubungkan..."
         sesi = lifecycleScope.launch {
@@ -108,7 +108,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             try {
-                room.connect(url, token)
+                val akses = ambilToken(server, kode)
+                room.connect(akses.url, akses.token)
                 if (trackAktif == null) status.text = "Menunggu kamera..."
             } catch (e: Exception) {
                 putus("Gagal: ${e.message}")
